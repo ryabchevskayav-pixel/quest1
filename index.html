@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Котик после уроков</title>
+  <style>
+    :root {
+      --bg: #fbf2c4;
+      --panel: #ffffff;
+      --accent: #6c8cff;
+      --accent-soft: #e6ebff;
+      --disabled: #cccccc;
+      --text: #333333;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      height: 100vh;
+    }
+
+    .sidebar {
+      width: 240px;
+      background: var(--panel);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+    }
+
+    .sidebar button {
+      padding: 14px;
+      border-radius: 12px;
+      border: none;
+      font-size: 16px;
+      cursor: pointer;
+      background: var(--accent-soft);
+      transition: 0.2s;
+    }
+
+    .sidebar button:hover:not(:disabled) {
+      background: var(--accent);
+      color: white;
+    }
+
+    .sidebar button:disabled {
+      background: var(--disabled);
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    .main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .main img {
+      max-width: 90%;
+      max-height: 90%;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+    }
+
+    dialog {
+      border: none;
+      border-radius: 16px;
+      width: 90vw;
+      max-width: 900px;
+      height: 80vh;
+      padding: 0;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+    }
+
+    dialog::backdrop {
+      background: rgba(0,0,0,0.5);
+    }
+
+    .dialog-header {
+      padding: 12px;
+      background: var(--accent);
+      color: white;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dialog-header button {
+      background: white;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+
+    .dialog-body {
+      height: calc(100% - 48px);
+    }
+
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+
+    .ending {
+      text-align: center;
+      padding: 40px;
+    }
+
+    .ending h1 {
+      font-size: 32px;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <div class="sidebar">
+    <button id="boardBtn">🧑‍🏫 Поработать у доски</button>
+    <button id="tabletBtn">📱 Поработать на планшете</button>
+    <button id="phoneBtn">🎮 Поиграть</button>
+    <button id="exitBtn">🚪 Выйти из класса</button>
+  </div>
+  <div class="main">
+    <img id="mainImage" alt="Класс" />
+  </div>
+</div>
+
+<dialog id="gameDialog">
+  <div class="dialog-header">
+    <span id="dialogTitle">Игра</span>
+    <button id="closeDialogBtn">Закрыть</button>
+  </div>
+  <div class="dialog-body">
+    <iframe id="gameFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+  </div>
+</dialog>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    // === ЛОКАЛЬНЫЕ ПУТИ ===
+    const CLASSROOM_IMAGE_URL = "images/classroom.jpg";
+    const BOARD_IMAGE_URL = "images/board.jpg";
+    const TABLET_IMAGE_URL = "images/tablet.jpg";
+	const PHONE_IMAGE_URL = "images/phone.jpg";
+    // Для телефона изображение не обязательно, но можно добавить images/phone.jpg при желании
+
+    const BOARD_GAME_URL = "games/board-game.html";
+    const TABLET_GAME_URL = "games/tablet-game.html";
+    const PHONE_GAME_URL = "games/phone-game.html";
+
+    // === СОСТОЯНИЕ ИГРЫ ===
+    const savedState = JSON.parse(localStorage.getItem('kittyGameState')) || {};
+    let gameState = {
+      boardClicked: savedState.boardClicked || false,
+      boardCompleted: savedState.boardCompleted || false,
+      tabletClicked: savedState.tabletClicked || false,
+      tabletCompleted: savedState.tabletCompleted || false,
+      phonePlayed: savedState.phonePlayed || false
+    };
+
+    function saveState() {
+      localStorage.setItem('kittyGameState', JSON.stringify(gameState));
+    }
+
+    // === ЭЛЕМЕНТЫ ===
+    const boardBtn = document.getElementById('boardBtn');
+    const tabletBtn = document.getElementById('tabletBtn');
+    const phoneBtn = document.getElementById('phoneBtn');
+    const exitBtn = document.getElementById('exitBtn');
+    const mainImage = document.getElementById('mainImage');
+    const dialog = document.getElementById('gameDialog');
+    const frame = document.getElementById('gameFrame');
+    const title = document.getElementById('dialogTitle');
+    const closeDialogBtn = document.getElementById('closeDialogBtn');
+
+    // Загрузка основного фона
+    mainImage.src = CLASSROOM_IMAGE_URL;
+    mainImage.onerror = () => {
+      mainImage.src = "./images/classroom.jpg";
+    };
+
+    // === ОБНОВЛЕНИЕ ТЕКСТА КНОПОК ===
+    function updateButtonLabels() {
+      boardBtn.textContent = gameState.boardCompleted 
+        ? '🧑‍🏫 Поработать у доски — Завершено' 
+        : (gameState.boardClicked 
+          ? '🧑‍🏫 Поработать у доски — В процессе' 
+          : '🧑‍🏫 Поработать у доски');
+      boardBtn.disabled = gameState.boardCompleted;
+
+      tabletBtn.textContent = gameState.tabletCompleted 
+        ? '📱 Поработать на планшете — Завершено' 
+        : (gameState.tabletClicked 
+          ? '📱 Поработать на планшете — В процессе' 
+          : '📱 Поработать на планшете');
+      tabletBtn.disabled = gameState.tabletCompleted;
+
+      phoneBtn.textContent = gameState.phonePlayed 
+        ? '🎮 Поиграть — В процессе' 
+        : '🎮 Поиграть';
+    }
+
+    updateButtonLabels();
+
+    // === ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ===
+    function openDialog(url, dialogTitle) {
+      title.textContent = dialogTitle;
+      frame.src = url;
+      dialog.showModal();
+    }
+
+    function closeDialog() {
+      dialog.close();
+      frame.src = ""; // останавливает игру
+    }
+
+    function setHoverImage(url) {
+      const img = new Image();
+      img.onload = () => { mainImage.src = url; };
+      img.onerror = () => { /* игнорировать, если изображение не найдено */ };
+      img.src = url;
+    }
+
+    function resetImage() {
+      mainImage.src = CLASSROOM_IMAGE_URL;
+    }
+
+    // === ОБРАБОТЧИКИ КНОПОК ===
+    boardBtn.addEventListener('mouseenter', () => setHoverImage(BOARD_IMAGE_URL));
+    boardBtn.addEventListener('mouseleave', resetImage);
+    boardBtn.addEventListener('click', () => {
+      if (!gameState.boardCompleted) {
+        gameState.boardClicked = true;
+        saveState();
+        updateButtonLabels();
+        openDialog(BOARD_GAME_URL, 'Работа у доски');
+      }
+    });
+
+    tabletBtn.addEventListener('mouseenter', () => setHoverImage(TABLET_IMAGE_URL));
+    tabletBtn.addEventListener('mouseleave', resetImage);
+    tabletBtn.addEventListener('click', () => {
+      if (!gameState.tabletCompleted) {
+        gameState.tabletClicked = true;
+        saveState();
+        updateButtonLabels();
+        openDialog(TABLET_GAME_URL, 'Работа на планшете');
+      }
+    });
+
+    phoneBtn.addEventListener('click', () => {
+      gameState.phonePlayed = true;
+      saveState();
+      updateButtonLabels();
+      openDialog(PHONE_GAME_URL, 'Игра на телефоне');
+    });
+
+    // (опционально) hover для телефона — если добавишь images/phone.jpg:
+    // phoneBtn.addEventListener('mouseenter', () => setHoverImage("images/phone.jpg"));
+    // phoneBtn.addEventListener('mouseleave', resetImage);
+
+    closeDialogBtn.addEventListener('click', closeDialog);
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeDialog();
+    });
+
+    // === ФУНКЦИИ ДЛЯ ВЫЗОВА ИЗ IFRAME ===
+    window.markBoardCompleted = function() {
+      gameState.boardCompleted = true;
+      saveState();
+      updateButtonLabels();
+    };
+
+    window.markTabletCompleted = function() {
+      gameState.tabletCompleted = true;
+      saveState();
+      updateButtonLabels();
+    };
+
+    // === ВЫХОД ===
+    exitBtn.addEventListener('click', () => {
+      let ending = '';
+      if (gameState.boardCompleted && gameState.tabletCompleted) {
+        ending = 'good';
+      } else if (gameState.boardClicked || gameState.tabletClicked) {
+        ending = 'neutral';
+      } else {
+        ending = 'bad';
+      }
+
+      const app = document.getElementById('app');
+      let html = '';
+      if (ending === 'good') {
+        html = `<div class="ending"><h1>🎉 Молодец!</h1><p>Учительница хвалит котика за старание!</p></div>`;
+      } else if (ending === 'neutral') {
+        html = `<div class="ending"><h1>🙂 Почти получилось</h1><p>Ты молодец, что старался, но нужно учиться усерднее.</p></div>`;
+      } else {
+        html = `<div class="ending"><h1>😿 Ай-ай-ай</h1><p>Ты недостаточно поработал. Учительница расстроена.</p></div>`;
+      }
+      app.innerHTML = html;
+    });
+
+  });
+</script>
+
+</body>
+</html>
